@@ -1,6 +1,8 @@
 import logging
 import signal
+import socket
 import subprocess
+import time
 import uuid
 from threading import Thread
 
@@ -48,6 +50,26 @@ class MotoServer(Thread):
             use_ssl=True,
             service_name="s3",
         )
+
+    def start(self):
+        """
+        Starts the thread and waits until moto_server accepts connections.
+        Raises RuntimeError if moto_server exits early or does not start in
+        30 seconds.
+        :return:
+        """
+        super().start()
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            if self._proc is not None and self._proc.poll() is not None:
+                output = self._proc.stdout.read().decode(errors="replace")
+                raise RuntimeError(f"moto_server exited early on {self.url}:\n{output}")
+            try:
+                socket.create_connection((self.hostname, self.port), timeout=0.5).close()
+                return
+            except OSError:
+                time.sleep(0.1)
+        raise RuntimeError(f"moto_server did not start on {self.url}")
 
     def run(self):
         """
